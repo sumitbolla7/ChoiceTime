@@ -356,26 +356,7 @@ const AdminDashboard = () => {
     }
   }, [isAdmin, activeSection, productCategory]);
 
-  useEffect(() => {
-    if (activeSection !== 'add-product' && activeSection !== 'edit-product') return;
-    const names = productForm.colorOptions
-      ? productForm.colorOptions.split(',').map((s) => s.trim()).filter(Boolean)
-      : [];
-    if (!names.length) return;
-    setProductForm((prev) => {
-      const next = toAdminColorVariants(prev.colorVariants, names);
-      const prevList = prev.colorVariants || [];
-      const same =
-        next.length === prevList.length &&
-        next.every(
-          (v, i) =>
-            v.color === prevList[i]?.color &&
-            (v.images || []).join('|') === (prevList[i]?.images || []).join('|')
-        );
-      if (same) return prev;
-      return { ...prev, colorVariants: next };
-    });
-  }, [activeSection, productForm.colorOptions]);
+
 
   // For View Products: get subcategory options from the selected nav category
   const selectedNavForViewProducts = useMemo(
