@@ -1,164 +1,198 @@
-import { uploadImageToCloudinary } from '../utils/cloudinary';
-import { emptyAdminColorVariant } from '../utils/colorVariants';
+import { useEffect, useRef, useState } from 'react';
+import { uploadProductImage } from '../utils/cloudinary';
+import { colorSlug, emptyAdminColorVariant } from '../utils/colorVariants';
 import { getLiveImageUrl, handleImageError } from '../utils/imageFallback';
 
-const hexForColorInput = (hex) => {
-  const h = String(hex || '').trim();
-  if (/^#[0-9a-f]{6}$/i.test(h)) return h;
-  if (/^#[0-9a-f]{3}$/i.test(h)) {
-    return `#${h[1]}${h[1]}${h[2]}${h[2]}${h[3]}${h[3]}`;
-  }
+const presetColors = [
+  ['Black', '#171717'], ['White', '#ffffff'], ['Silver', '#bfc5cd'], ['Gold', '#d4af37'],
+  ['Rose Gold', '#b76e79'], ['Grey', '#808080'], ['Brown', '#795548'], ['Beige', '#d6c3a5'],
+  ['Red', '#dc2626'], ['Pink', '#ec4899'], ['Purple', '#7c3aed'], ['Blue', '#2563eb'],
+  ['Navy', '#172554'], ['Green', '#15803d'], ['Orange', '#ea580c'], ['Yellow', '#eab308'],
+];
+
+const inputClass = 'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm';
+const buttonClass = 'rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium hover:bg-gray-100 disabled:opacity-50';
+
+function pickerValue(hex) {
+  if (/^#[0-9a-f]{6}$/i.test(hex)) return hex;
+  if (/^#[0-9a-f]{3}$/i.test(hex)) return '#' + [...hex.slice(1)].map((digit) => digit.repeat(2)).join('');
   return '#000000';
-};
+}
 
-const ColorVariantsEditor = ({ variants, onChange }) => {
-  const list =
-    Array.isArray(variants) && variants.length > 0 ? variants : [emptyAdminColorVariant()];
+function ColorRow({ variant, index, update, remove, upload, busy }) {
+  const [imageUrl, setImageUrl] = useState('');
+  const [urlError, setUrlError] = useState('');
+  const name = variant.color || 'Color ' + (index + 1);
+  const images = variant.images || [];
 
-  const commit = (next) => onChange(next);
+  const setImages = (urls) => update({ images: urls, image: urls[0] || '' });
 
-  const updateAt = (idx, patch) => {
-    const next = list.map((v, i) => (i === idx ? { ...v, ...patch } : v));
-    commit(next);
-  };
-
-  const addImages = (idx, urls) => {
-    const current = list[idx] || emptyAdminColorVariant();
-    const images = [...(current.images || [])];
-    urls.forEach((url) => {
-      if (url && !images.includes(url)) images.push(url);
-    });
-    updateAt(idx, { images, image: images[0] || '' });
+  const addUrl = () => {
+    try {
+      const url = new URL(imageUrl.trim());
+      if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error();
+      const value = url.href;
+      if (!images.includes(value)) setImages([...images, value]);
+      setImageUrl('');
+      setUrlError('');
+    } catch {
+      setUrlError('Enter an image URL starting with https:// or http://.');
+    }
   };
 
   return (
-    <div className="mt-4 border-t border-gray-200 pt-3">
-      <label className="block text-xs font-semibold text-gray-800 mb-1">
-        Color-Specific Image Variants (Amazon / Flipkart Style)
-      </label>
-      <p className="text-xs text-gray-500 mb-2">
-        Each color needs its own photos. Type the color name on a row and upload images for that color only — do not rely on the comma-separated list above. Those names stay after save, including when you edit the product later.
-      </p>
-      {list.map((variant, idx) => (
-        <div key={idx} className="mb-3 p-3 bg-gray-50 rounded-lg border border-gray-200 space-y-2">
-          <div className="flex flex-col sm:flex-row gap-2">
-            <input
-              type="text"
-              value={variant.color || ''}
-              onChange={(e) => updateAt(idx, { color: e.target.value })}
-              className="w-full sm:w-1/3 border rounded-lg px-3 py-1.5 text-sm"
-              placeholder="Color name (e.g. Black)"
-            />
-            <div className="flex items-center gap-2 sm:w-1/4">
-              <input
-                type="color"
-                value={hexForColorInput(variant.hex)}
-                onChange={(e) => updateAt(idx, { hex: e.target.value })}
-                className="h-9 w-10 border rounded cursor-pointer p-0.5 bg-white"
-                title="Swatch color"
-              />
-              <input
-                type="text"
-                value={variant.hex || ''}
-                onChange={(e) => updateAt(idx, { hex: e.target.value })}
-                className="flex-1 border rounded-lg px-3 py-1.5 text-sm"
-                placeholder="#000000"
-              />
-            </div>
-            <input
-              type="number"
-              min="0"
-              value={variant.stock ?? ''}
-              onChange={(e) => updateAt(idx, { stock: e.target.value })}
-              className="w-full sm:w-24 border rounded-lg px-3 py-1.5 text-sm"
-              placeholder="Stock"
-            />
-            <input
-              type="number"
-              min="0"
-              value={variant.price ?? ''}
-              onChange={(e) => updateAt(idx, { price: e.target.value })}
-              className="w-full sm:w-28 border rounded-lg px-3 py-1.5 text-sm"
-              placeholder="Price"
-            />
-            <button
-              type="button"
-              onClick={() => commit(list.filter((_, i) => i !== idx))}
-              className="p-1.5 text-red-600 hover:bg-red-50 rounded self-start"
-              title="Remove color variant"
-            >
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {(variant.images || []).map((url, imgIdx) => (
-              <div key={`${url}-${imgIdx}`} className="relative">
-                <img src={getLiveImageUrl(url)} alt="" className="w-12 h-12 object-cover rounded border border-gray-300" onError={handleImageError} />
-                <button
-                  type="button"
-                  onClick={() => {
-                    const images = (variant.images || []).filter((_, i) => i !== imgIdx);
-                    updateAt(idx, { images, image: images[0] || '' });
-                  }}
-                  className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 text-white rounded-full text-[10px] leading-4"
-                >
-                  ×
-                </button>
-              </div>
-            ))}
-            <label className="cursor-pointer px-3 py-1.5 bg-gray-900 text-white text-xs font-semibold rounded-lg hover:bg-gray-800 transition-colors flex items-center gap-1.5 shrink-0 shadow-sm">
-              <span>Upload images</span>
-              <input
-                type="file"
-                accept="image/*"
-                multiple
-                className="hidden"
-                onChange={async (e) => {
-                  const files = Array.from(e.target.files || []);
-                  e.target.value = '';
-                  if (!files.length) return;
-                  try {
-                    const urls = [];
-                    for (const file of files) {
-                      const res = await uploadImageToCloudinary(file);
-                      if (res.success && res.url) urls.push(res.url);
-                    }
-                    if (urls.length) addImages(idx, urls);
-                  } catch {
-                    alert('Image upload failed. Please try again.');
-                  }
-                }}
-              />
-            </label>
-            <input
-              type="text"
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  const url = e.currentTarget.value.trim();
-                  if (url) {
-                    addImages(idx, [url]);
-                    e.currentTarget.value = '';
-                  }
-                }
-              }}
-              className="flex-1 min-w-[180px] border rounded-lg px-3 py-1.5 text-sm"
-              placeholder="Or paste image URL and press Enter"
-            />
-          </div>
+    <fieldset disabled={busy} className="space-y-3 rounded-xl border border-gray-200 bg-gray-50 p-4">
+      <legend className="px-1 text-sm font-semibold text-gray-800">{name}</legend>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <label className="text-xs font-medium text-gray-700">
+          Color name
+          <input className={inputClass} value={variant.color} placeholder="e.g. Forest Green"
+            onChange={(event) => update({ color: event.target.value })} />
+        </label>
+        <div className="flex items-end gap-2">
+          <label className="flex-1 text-xs font-medium text-gray-700">
+            Hex code
+            <input className={inputClass} value={variant.hex} placeholder="#15803d"
+              onChange={(event) => update({ hex: event.target.value })} />
+          </label>
+          <input type="color" aria-label="Custom color picker" value={pickerValue(variant.hex)}
+            onChange={(event) => update({ hex: event.target.value })}
+            className="h-9 w-10 cursor-pointer rounded border border-gray-300 bg-white p-1" />
         </div>
-      ))}
-      <button
-        type="button"
-        onClick={() => commit([...list, emptyAdminColorVariant()])}
-        className="mt-1 inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:text-blue-800"
-      >
-        + Add Color Image Variant
-      </button>
-    </div>
-  );
-};
+        <label className="text-xs font-medium text-gray-700">
+          Stock
+          <input type="number" min="0" step="1" className={inputClass} placeholder="Use product stock"
+            value={variant.stock} onChange={(event) => update({ stock: event.target.value })} />
+        </label>
+        <label className="text-xs font-medium text-gray-700">
+          Price
+          <input type="number" min="0" step="any" className={inputClass} placeholder="Use product price"
+            value={variant.price} onChange={(event) => update({ price: event.target.value })} />
+        </label>
+      </div>
 
-export default ColorVariantsEditor;
+      <div className="flex flex-wrap items-center gap-3">
+        {images.map((url, position) => (
+          <div className="relative" key={url}>
+            <img src={getLiveImageUrl(url)} alt={name + ' photo ' + (position + 1)}
+              className="h-14 w-14 rounded-lg border border-gray-300 object-cover"
+              onError={(event) => handleImageError(event, 56, 56)} />
+            <button type="button" aria-label={'Remove photo ' + (position + 1)}
+              onClick={() => setImages(images.filter((_, i) => i !== position))}
+              className="absolute -right-2 -top-2 h-6 w-6 rounded-full bg-red-700 text-sm text-white">×</button>
+          </div>
+        ))}
+        <label className={buttonClass + ' cursor-pointer focus-within:ring-2 focus-within:ring-blue-600'}>
+          Upload images
+          <input type="file" accept="image/*" multiple className="sr-only"
+            onChange={(event) => {
+              const files = Array.from(event.target.files || []);
+              event.target.value = '';
+              if (files.length) upload(files);
+            }} />
+        </label>
+        <button type="button" className="ml-auto text-sm font-medium text-red-700" onClick={remove}>Remove color</button>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        <input aria-label="Image URL" className={inputClass + ' flex-1 min-w-40'} placeholder="Paste an image URL"
+          value={imageUrl} onChange={(event) => { setImageUrl(event.target.value); setUrlError(''); }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') { event.preventDefault(); addUrl(); }
+          }} />
+        <button type="button" className={buttonClass} onClick={addUrl} disabled={!imageUrl.trim()}>Add URL</button>
+      </div>
+      {urlError && <p role="alert" className="text-sm text-red-700">{urlError}</p>}
+    </fieldset>
+  );
+}
+
+export default function ColorVariantsEditor({ variants, onChange, onClear, onUploadingChange, saving }) {
+  const mounted = useRef(false);
+  const pending = useRef(false);
+  const [uploadStatus, setUploadStatus] = useState('');
+  const [uploadError, setUploadError] = useState('');
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (pending.current) onUploadingChange(false);
+    };
+  }, [onUploadingChange]);
+
+  const updateRow = (id, patch) => onChange((rows) =>
+    rows.map((row) => row.editorId === id ? { ...row, ...patch } : row)
+  );
+
+  const upload = async (variant, files) => {
+    if (pending.current || saving) return;
+    pending.current = true;
+    onUploadingChange(true);
+    setUploadError('');
+    const urls = [];
+    const failed = [];
+    try {
+      for (const [index, file] of files.entries()) {
+        if (!mounted.current) return;
+        setUploadStatus('Uploading ' + (index + 1) + ' of ' + files.length + ' for ' + (variant.color || 'this color') + '…');
+        try {
+          const result = await uploadProductImage(file);
+          urls.push(result.url);
+        } catch (error) {
+          failed.push(file.name + ': ' + (error.message || 'Image upload failed.'));
+        }
+      }
+      if (!mounted.current) return;
+      if (urls.length) {
+        const images = [...new Set([...(variant.images || []), ...urls])];
+        updateRow(variant.editorId, { images, image: images[0] });
+      }
+      if (failed.length) setUploadError(failed.join(' '));
+    } finally {
+      pending.current = false;
+      if (mounted.current) {
+        setUploadStatus('');
+        onUploadingChange(false);
+      }
+    }
+  };
+
+  const addColor = (color = '', hex = '') =>
+    onChange((rows) => [...rows, { ...emptyAdminColorVariant(), color, hex }]);
+
+  const usedColors = new Set(variants.map(({ color }) => colorSlug(color)));
+  const busy = saving || Boolean(uploadStatus);
+
+  return (
+    <section aria-label="Product colors" className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <select aria-label="Add a preset color" className={inputClass + ' max-w-56'} value="" disabled={busy}
+          onChange={(event) => {
+            const preset = presetColors.find(([color]) => color === event.target.value);
+            if (preset) addColor(...preset);
+          }}>
+          <option value="">Select a color…</option>
+          {presetColors.map(([color]) => <option key={color} disabled={usedColors.has(colorSlug(color))}>{color}</option>)}
+        </select>
+        <button type="button" className={buttonClass} disabled={busy} onClick={() => addColor()}>Add custom color</button>
+        {variants.length > 0 && (
+          <button type="button" className={buttonClass} disabled={busy} onClick={onClear}>Remove all colors</button>
+        )}
+      </div>
+      <p className="text-sm text-gray-600">
+        {variants.length
+          ? 'Add photos to each color to give it its own gallery. Removing all colors keeps the photos under Product Images.'
+          : 'Colors are optional. Upload photos under Product Images for a regular gallery.'}
+      </p>
+      {variants.map((variant, index) => (
+        <ColorRow key={variant.editorId} variant={variant} index={index} busy={busy}
+          update={(patch) => updateRow(variant.editorId, patch)}
+          remove={() => onChange((rows) => rows.filter((row) => row.editorId !== variant.editorId))}
+          upload={(files) => upload(variant, files)} />
+      ))}
+      {uploadStatus && <p role="status" className="text-sm text-gray-700">{uploadStatus}</p>}
+      {uploadError && <p role="alert" className="text-sm text-red-700">{uploadError}</p>}
+    </section>
+  );
+}

@@ -1,9 +1,4 @@
-// ImageKit Configuration
-const IMAGEKIT_CONFIG = {
-  publicKey: import.meta.env.VITE_IMAGEKIT_PUBLIC_KEY,
-  urlEndpoint: import.meta.env.VITE_IMAGEKIT_URL_ENDPOINT,
-  authEndpoint: 'https://api.choicetime.in/api/imagekit/auth',
-};
+import { adminAPI, mediaAPI } from './api';
 
 export const MAX_PRODUCT_IMAGE_BYTES = 1.5 * 1024 * 1024;
 const TARGET_MAX_BYTES = MAX_PRODUCT_IMAGE_BYTES;
@@ -35,7 +30,7 @@ function blobToJpegFile(blob, baseName) {
 
 export const compressImageForUpload = (file) => {
   return new Promise((resolve) => {
-    if (!file.type.startsWith('image/') || file.type === 'image/svg+xml') {
+    if (file.size <= TARGET_MAX_BYTES || !['image/jpeg', 'image/jpg'].includes(file.type)) {
       resolve(file);
       return;
     }
@@ -75,7 +70,7 @@ export const compressImageForUpload = (file) => {
             if (!next) break;
             blob = next;
           }
-          resolve(blobToJpegFile(blob, baseName));
+          resolve(blob.size < file.size ? blobToJpegFile(blob, baseName) : file);
         } catch { resolve(file); }
       })();
     };
@@ -86,19 +81,29 @@ export const compressImageForUpload = (file) => {
 
 // Get auth token from your backend
 const getImageKitAuth = async () => {
-  const res = await fetch(IMAGEKIT_CONFIG.authEndpoint);
-  return await res.json();
+  const auth = await mediaAPI.getUploadAuth();
+  return { ...auth, publicKey: auth.publicKey || import.meta.env.VITE_IMAGEKIT_PUBLIC_KEY };
 };
 
+function validateUploadAuth(auth) {
+  if (!auth?.signature || !auth.token || !auth.expire || !auth.publicKey) {
+    throw new Error('ImageKit upload authorization is incomplete.');
+  }
+  return auth;
+}
+
 // Upload image to ImageKit
-export const uploadImageToCloudinary = async (file, onProgress) => {
+const uploadImage = async (file, onProgress, getAuth, expectedUrlPrefix) => {
+  if (file.type && !file.type.startsWith('image/')) {
+    throw new Error('Choose an image file.');
+  }
   const fileToUpload = await compressImageForUpload(file);
-  const auth = await getImageKitAuth();
+  const auth = validateUploadAuth(await getAuth());
 
   const formData = new FormData();
   formData.append('file', fileToUpload);
   formData.append('fileName', fileToUpload.name);
-  formData.append('publicKey', IMAGEKIT_CONFIG.publicKey);
+  formData.append('publicKey', auth.publicKey);
   formData.append('signature', auth.signature);
   formData.append('expire', auth.expire);
   formData.append('token', auth.token);
@@ -107,6 +112,8 @@ export const uploadImageToCloudinary = async (file, onProgress) => {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', 'https://upload.imagekit.io/api/v1/files/upload');
+    xhr.responseType = 'json';
+    xhr.timeout = 90000;
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable && onProgress) {
         const progress = Math.round((event.loaded / event.total) * 100);
@@ -114,30 +121,50 @@ export const uploadImageToCloudinary = async (file, onProgress) => {
       }
     };
     xhr.onload = () => {
-      if (xhr.status === 200) {
-        const response = JSON.parse(xhr.responseText);
+      if (xhr.status >= 200 && xhr.status < 300 && xhr.response?.url) {
+        const response = xhr.response;
+        if (expectedUrlPrefix && !response.url.startsWith(expectedUrlPrefix)) {
+          reject(new Error('ImageKit returned an unexpected upload account.'));
+          return;
+        }
         resolve({
           success: true,
           url: response.url,
           publicId: response.fileId,
         });
       } else {
-        reject({ success: false, error: 'Upload failed' });
+        reject(new Error(xhr.response?.message || `ImageKit upload failed (HTTP ${xhr.status}).`));
       }
     };
-    xhr.onerror = () => reject({ success: false, error: 'Network error' });
+    xhr.onerror = () => reject(new Error('Could not connect to ImageKit.'));
+    xhr.ontimeout = () => reject(new Error('Image upload timed out.'));
     xhr.send(formData);
   });
 };
 
+export const uploadImageToCloudinary = (file, onProgress) =>
+  uploadImage(file, onProgress, getImageKitAuth);
+
+export const uploadProductImage = (file, onProgress) =>
+  uploadImage(file, onProgress, async () => {
+    try {
+      return await adminAPI.getProductImageUploadAuth();
+    } catch (error) {
+      if (error.response?.status === 404) {
+        throw new Error('The API is missing the product image upload route. Deploy the updated backend.');
+      }
+      throw error;
+    }
+  }, 'https://ik.imagekit.io/sumitb9767/uploads/');
+
 // Upload video to ImageKit
 export const uploadVideoToCloudinary = async (file, onProgress) => {
-  const auth = await getImageKitAuth();
+  const auth = validateUploadAuth(await getImageKitAuth());
 
   const formData = new FormData();
   formData.append('file', file);
   formData.append('fileName', file.name);
-  formData.append('publicKey', IMAGEKIT_CONFIG.publicKey);
+  formData.append('publicKey', auth.publicKey);
   formData.append('signature', auth.signature);
   formData.append('expire', auth.expire);
   formData.append('token', auth.token);
@@ -146,6 +173,8 @@ export const uploadVideoToCloudinary = async (file, onProgress) => {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', 'https://upload.imagekit.io/api/v1/files/upload');
+    xhr.responseType = 'json';
+    xhr.timeout = 90000;
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable && onProgress) {
         const progress = Math.round((event.loaded / event.total) * 100);
@@ -153,8 +182,8 @@ export const uploadVideoToCloudinary = async (file, onProgress) => {
       }
     };
     xhr.onload = () => {
-      if (xhr.status === 200) {
-        const response = JSON.parse(xhr.responseText);
+      if (xhr.status >= 200 && xhr.status < 300 && xhr.response?.url) {
+        const response = xhr.response;
         resolve({
           success: true,
           url: response.url,
@@ -163,10 +192,11 @@ export const uploadVideoToCloudinary = async (file, onProgress) => {
           format: response.fileType,
         });
       } else {
-        reject({ success: false, error: 'Upload failed' });
+        reject(new Error(xhr.response?.message || `ImageKit upload failed (HTTP ${xhr.status}).`));
       }
     };
-    xhr.onerror = () => reject({ success: false, error: 'Network error' });
+    xhr.onerror = () => reject(new Error('Could not connect to ImageKit.'));
+    xhr.ontimeout = () => reject(new Error('Video upload timed out.'));
     xhr.send(formData);
   });
 };

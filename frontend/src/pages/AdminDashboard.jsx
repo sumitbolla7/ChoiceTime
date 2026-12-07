@@ -4,7 +4,7 @@ import { adminAPI } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import {
   uploadVideoToCloudinary,
-  uploadImageToCloudinary,
+  uploadProductImage,
 } from '../utils/cloudinary';
 import {
   slugifySubCategory,
@@ -19,7 +19,6 @@ import {
   buildColorVariantsPayload,
   toAdminColorVariants,
   toAdminColorVariantsFromProduct,
-  uniqueColorNames,
   collectImagesFromVariants,
 } from '../utils/colorVariants';
 
@@ -165,7 +164,7 @@ const AdminDashboard = () => {
     itemWeight: '',
     quality: '',
     warranty: '',
-    colorOptions: '',
+
     colorVariants: [],
     boxOptions: [{ name: '', price: '' }],
     pageNumberAll: '',
@@ -173,6 +172,9 @@ const AdminDashboard = () => {
   });
   const [uploadedImageUrls, setUploadedImageUrls] = useState([]);
   const [imageUploading, setImageUploading] = useState(false);
+  const [colorImagesUploading, setColorImagesUploading] = useState(false);
+  const [savingProduct, setSavingProduct] = useState(false);
+  const savingProductRef = useRef(false);
   const [imageUploadProgress, setImageUploadProgress] = useState(0);
   const imageInputRef = useRef(null);
   const [loading, setLoading] = useState(false);
@@ -1222,7 +1224,7 @@ const AdminDashboard = () => {
       itemWeight: '',
       quality: '',
       warranty: '',
-      colorOptions: '',
+
       colorVariants: [],
       boxOptions: [{ name: '', price: '' }],
       pageNumberAll: '',
@@ -1251,7 +1253,7 @@ const AdminDashboard = () => {
       }
       try {
         setImageUploadProgress(Math.round((completedCount / files.length) * 100));
-        const result = await uploadImageToCloudinary(file, (progress) => {
+        const result = await uploadProductImage(file, (progress) => {
           const overallProgress = Math.round(((completedCount + progress / 100) / files.length) * 100);
           setImageUploadProgress(overallProgress);
         });
@@ -1263,7 +1265,7 @@ const AdminDashboard = () => {
         completedCount++;
       } catch (error) {
         console.error('Image upload failed:', error);
-        setMessage({ type: 'error', text: `Failed to upload ${file.name}` });
+        setMessage({ type: 'error', text: `${file.name}: ${error.message || 'Image upload failed.'}` });
         completedCount++;
       }
     }
@@ -1280,6 +1282,7 @@ const AdminDashboard = () => {
 
   const handleEditProduct = (product) => {
     setEditingProduct(product);
+    const colorVariants = toAdminColorVariantsFromProduct(product);
     const price = Number(product.price || product.finalPrice || 0);
     const originalPrice = Number(product.originalPrice || product.price || 0);
     // Calculate discount automatically
@@ -1295,15 +1298,15 @@ const AdminDashboard = () => {
       originalPrice: originalPrice || '',
       discountPercent: calculatedDiscount,
       subCategory: subCategoryValues(product.subCategory),
-      stock: product.stock || 10,
+      stock: product.stock ?? 10,
       images: product.images?.join(', ') || '',
       description: product.description || '',
       isNewArrival: product.isNewArrival || false,
       onSale: product.onSale || false,
       isFeatured: product.isFeatured || false,
       isActive: product.isActive !== false,
-      colorOptions: product.colorOptions?.join(', ') || '',
-      colorVariants: toAdminColorVariantsFromProduct(product),
+
+      colorVariants,
       boxOptions: product.boxOptions?.length > 0
         ? product.boxOptions.map((opt) =>
             typeof opt === 'string'
@@ -1329,93 +1332,12 @@ const AdminDashboard = () => {
       pageNumberAll: product.pageNumberAll || '',
       pageNumberCategory: product.pageNumberCategory || '',
     });
-    setUploadedImageUrls(product.images?.length ? [...product.images] : []);
+    const colorPhotos = new Set(collectImagesFromVariants(colorVariants));
+    const productPhotos = Array.isArray(product.images) && product.images.length
+      ? product.images
+      : [product.image || product.thumbnail];
+    setUploadedImageUrls(productPhotos.filter((url) => url && !colorPhotos.has(url)));
     setActiveSection('edit-product');
-  };
-
-  const buildColorFields = () => {
-    const colorVariants = buildColorVariantsPayload(productForm.colorVariants);
-    const fromText = productForm.colorOptions
-      ? productForm.colorOptions.split(',').map((opt) => opt.trim()).filter(Boolean)
-      : [];
-    const colorOptions = uniqueColorNames([
-      ...fromText,
-      ...colorVariants.map((v) => v.color),
-    ]);
-    const images = [];
-    (uploadedImageUrls || []).forEach((url) => {
-      if (url && !images.includes(url)) images.push(url);
-    });
-    collectImagesFromVariants(colorVariants).forEach((url) => {
-      if (url && !images.includes(url)) images.push(url);
-    });
-    return { colorOptions, colorVariants, images };
-  };
-
-  const handleCreateProduct = async (e) => {
-    e.preventDefault();
-    if (imageUploading) {
-      setMessage({ type: 'error', text: 'Wait for images to finish uploading, then save.' });
-      return;
-    }
-    try {
-      const { colorOptions, colorVariants, images } = buildColorFields();
-      if (!images.length) {
-        setMessage({
-          type: 'error',
-          text: 'Add at least one product image, or upload an image on each color variant. Phone photos are compressed automatically.',
-        });
-        return;
-      }
-      const payload = {
-        category: productForm.category,
-        name: productForm.name,
-        brand: productForm.brand,
-        subCategory: subCategoryToPayload(productForm.subCategory),
-        price: Number(productForm.price),
-        originalPrice: Number(productForm.originalPrice || productForm.price),
-        discountPercent: Number(productForm.discountPercent || 0),
-        stock: Number(productForm.stock || 0),
-        images,
-        description: productForm.description || '',
-        isNewArrival: Boolean(productForm.isNewArrival),
-        onSale: Boolean(productForm.onSale),
-        isFeatured: Boolean(productForm.isFeatured),
-        isActive: productForm.isActive === false ? false : true,
-        colorOptions,
-        colorVariants,
-        productDetails: {
-          ...((editingProduct && editingProduct.productDetails) || {}),
-          colorVariants,
-        },
-        boxOptions: buildBoxOptionsPayload(),
-        // Watch specific fields
-        model: productForm.model || '',
-        functions: productForm.functions || '',
-        dialColor: productForm.dialColor || '',
-        dialSize: productForm.dialSize || '',
-        strapColor: productForm.strapColor || '',
-        strapMaterial: productForm.strapMaterial || '',
-        crystalMaterial: productForm.crystalMaterial || '',
-        lockType: productForm.lockType || '',
-        waterResistance: productForm.waterResistance || '',
-        calendarType: productForm.calendarType || '',
-        movement: productForm.movement || '',
-        itemWeight: productForm.itemWeight || '',
-        quality: productForm.quality || '',
-        warranty: productForm.warranty || '',
-        pageNumberAll: Number(productForm.pageNumberAll || 0),
-        pageNumberCategory: Number(productForm.pageNumberCategory || 0),
-      };
-      await adminAPI.createProduct(payload);
-      setMessage({ type: 'success', text: 'Product created' });
-      showSuccessPopup('Product added successfully!');
-      resetForm();
-      fetchProducts(productForm.category);
-    } catch (error) {
-      const detail = error.response?.data?.error || error.response?.data?.message || '';
-      setMessage({ type: 'error', text: `${error.message || 'Failed to create product'}${detail ? `: ${detail}` : ''}` });
-    }
   };
 
   // Helper to build boxOptions payload from form state
@@ -1426,22 +1348,34 @@ const AdminDashboard = () => {
       .map((opt) => ({ name: opt.name.trim(), price: Number(opt.price) || 0 }));
   };
 
-  const handleUpdateProduct = async (e) => {
-    e.preventDefault();
-    if (!editingProduct) return;
-    if (imageUploading) {
+  const setProductColors = (update) => {
+    setProductForm((previous) => ({
+      ...previous,
+      colorVariants: update(previous.colorVariants),
+    }));
+  };
+
+  const clearProductColors = () => {
+    const colorPhotos = productForm.colorVariants.flatMap((variant) => variant.images || []);
+    setUploadedImageUrls((photos) => [...new Set([...photos, ...colorPhotos])]);
+    setProductColors(() => []);
+  };
+
+  const saveProduct = async (event, existingProduct) => {
+    event.preventDefault();
+    if (savingProductRef.current) return;
+    if (imageUploading || colorImagesUploading) {
       setMessage({ type: 'error', text: 'Wait for images to finish uploading, then save.' });
       return;
     }
+
+    savingProductRef.current = true;
+    setSavingProduct(true);
     try {
-      const { colorOptions, colorVariants, images } = buildColorFields();
-      if (!images.length) {
-        setMessage({
-          type: 'error',
-          text: 'Add at least one product image, or upload an image on each color variant. Phone photos are compressed automatically.',
-        });
-        return;
-      }
+      const colorVariants = buildColorVariantsPayload(productForm.colorVariants);
+      const colorOptions = colorVariants.map((variant) => variant.color);
+      const images = [...new Set([...uploadedImageUrls, ...collectImagesFromVariants(colorVariants)].filter(Boolean))];
+      if (!images.length) throw new Error('Add a product photo or upload a photo to a color.');
       const payload = {
         category: productForm.category,
         name: productForm.name,
@@ -1460,11 +1394,10 @@ const AdminDashboard = () => {
         colorOptions,
         colorVariants,
         productDetails: {
-          ...((editingProduct && editingProduct.productDetails) || {}),
+          ...(existingProduct?.productDetails || {}),
           colorVariants,
         },
         boxOptions: buildBoxOptionsPayload(),
-        // Watch specific fields
         model: productForm.model || '',
         functions: productForm.functions || '',
         dialColor: productForm.dialColor || '',
@@ -1482,14 +1415,28 @@ const AdminDashboard = () => {
         pageNumberAll: Number(productForm.pageNumberAll || 0),
         pageNumberCategory: Number(productForm.pageNumberCategory || 0),
       };
-      await adminAPI.updateProduct(editingProduct._id, payload);
-      setMessage({ type: 'success', text: 'Product updated' });
+      const response = existingProduct
+        ? await adminAPI.updateProduct(existingProduct._id, payload)
+        : await adminAPI.createProduct(payload);
+      const saved = response?.data?.product;
+      if (!saved) throw new Error('The server did not confirm the save. Reopen the product list before trying again.');
+      const confirmed = saved.colorVariants || saved.productDetails?.colorVariants || [];
+      if (confirmed.length !== colorVariants.length || colorVariants.some((variant, index) =>
+        variant.color !== confirmed[index]?.color ||
+        JSON.stringify(variant.images) !== JSON.stringify(confirmed[index]?.images || [])
+      )) {
+        throw new Error('The server did not save all color rows and photos. Your edits are still in the form.');
+      }
+      setMessage({ type: 'success', text: existingProduct ? 'Product updated' : 'Product created' });
+      if (!existingProduct) showSuccessPopup('Product added successfully!');
       resetForm();
       fetchProducts(productForm.category);
-      setActiveSection('products');
+      if (existingProduct) setActiveSection('products');
     } catch (error) {
-      const detail = error.response?.data?.error || error.response?.data?.message || '';
-      setMessage({ type: 'error', text: `${error.message || 'Failed to update product'}${detail ? `: ${detail}` : ''}` });
+      setMessage({ type: 'error', text: error.message || 'Failed to save product' });
+    } finally {
+      savingProductRef.current = false;
+      setSavingProduct(false);
     }
   };
 
@@ -2013,7 +1960,7 @@ const AdminDashboard = () => {
                 Create categories in <button type="button" onClick={() => setActiveSection('categories')} className="font-semibold underline">Nav Categories</button> first, then they will appear here.
               </p>
             )}
-            <form onSubmit={handleCreateProduct} className="bg-white rounded-xl border p-6 space-y-4">
+            <form onSubmit={(event) => saveProduct(event, null)} className="bg-white rounded-xl border p-6 space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Category</label>
@@ -2235,7 +2182,7 @@ const AdminDashboard = () => {
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
                       </svg>
                       <p className="text-sm text-gray-600">Click to upload images</p>
-                      <p className="text-xs text-gray-400">PNG, JPG, WEBP. Large phone photos are compressed automatically before upload.</p>
+                      <p className="text-xs text-gray-400">PNG, JPG, WEBP. Large JPEGs are compressed before upload.</p>
                     </div>
                   )}
                 </div>
@@ -2276,26 +2223,14 @@ const AdminDashboard = () => {
                   <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01" />
                   </svg>
-                  Color / Variant Options (Optional)
+                  Product colors
                 </h4>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-medium text-gray-600 mb-1">Color Options (comma separated)</label>
-                    <input
-                      name="colorOptions"
-                      type="text"
-                      value={productForm.colorOptions}
-                      onChange={handleProductFormChange}
-                      className="w-full border rounded-lg px-3 py-2 text-sm"
-                      placeholder="e.g. Red, Blue, Black, Gold"
-                    />
-                    <p className="text-xs text-gray-500 mt-1">Enter color names separated by commas. Users will choose one when ordering.</p>
-                  </div>
-                </div>
-                
                 <ColorVariantsEditor
+                  onUploadingChange={setColorImagesUploading}
+                  saving={savingProduct}
                   variants={productForm.colorVariants}
-                  onChange={(colorVariants) => setProductForm((prev) => ({ ...prev, colorVariants }))}
+                  onChange={setProductColors}
+                  onClear={clearProductColors}
                 />
                 {/* Box Options with Price */}
                 <div className="mt-4">
@@ -2570,9 +2505,10 @@ const AdminDashboard = () => {
               <div className="flex flex-col sm:flex-row gap-3">
                 <button
                   type="submit"
+                  disabled={savingProduct || imageUploading || colorImagesUploading}
                   className="px-6 py-2 bg-gray-900 text-white font-semibold hover:bg-gray-800 rounded-lg w-full sm:w-auto"
                 >
-                  Add Product
+                  {savingProduct ? 'Saving...' : 'Add Product'}
                 </button>
                 <button
                   type="button"
@@ -2625,7 +2561,7 @@ const AdminDashboard = () => {
               </div>
             )}
             {editingProduct ? (
-              <form onSubmit={handleUpdateProduct} className="bg-white rounded-xl border p-6 space-y-4">
+              <form onSubmit={(event) => saveProduct(event, editingProduct)} className="bg-white rounded-xl border p-6 space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">Category</label>
@@ -2853,7 +2789,7 @@ const AdminDashboard = () => {
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
                         </svg>
                         <p className="text-sm text-gray-600">Click to upload images</p>
-                        <p className="text-xs text-gray-400">PNG, JPG, WEBP. Large phone photos are compressed automatically before upload.</p>
+                        <p className="text-xs text-gray-400">PNG, JPG, WEBP. Large JPEGs are compressed before upload.</p>
                       </div>
                     )}
                   </div>
@@ -2893,25 +2829,15 @@ const AdminDashboard = () => {
                     <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01" />
                     </svg>
-                    Color / Variant Options (Optional)
+                    Product colors
                   </h4>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-medium text-gray-600 mb-1">Color Options (comma separated)</label>
-                      <input
-                        name="colorOptions"
-                        type="text"
-                        value={productForm.colorOptions}
-                        onChange={handleProductFormChange}
-                        className="w-full border rounded-lg px-3 py-2 text-sm"
-                        placeholder="e.g. Red, Blue, Black, Gold"
-                      />
-                      <p className="text-xs text-gray-500 mt-1">Enter color names separated by commas. Users will choose one when ordering.</p>
-                    </div>
-                  </div>
                   <ColorVariantsEditor
+                    key={editingProduct._id || editingProduct.id}
+                    onUploadingChange={setColorImagesUploading}
+                    saving={savingProduct}
                     variants={productForm.colorVariants}
-                    onChange={(colorVariants) => setProductForm((prev) => ({ ...prev, colorVariants }))}
+                    onChange={setProductColors}
+                    onClear={clearProductColors}
                   />
                   {/* Box Options with Price */}
                   <div className="mt-4">
@@ -3186,9 +3112,10 @@ const AdminDashboard = () => {
                 <div className="flex flex-col sm:flex-row gap-3">
                   <button
                     type="submit"
+                    disabled={savingProduct || imageUploading || colorImagesUploading}
                     className="px-6 py-2 bg-gray-900 text-white font-semibold hover:bg-gray-800 rounded-lg w-full sm:w-auto"
                   >
-                    Update Product
+                    {savingProduct ? 'Saving...' : 'Update Product'}
                   </button>
                   <button
                     type="button"

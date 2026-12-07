@@ -109,7 +109,7 @@ export const listProductColorVariants = (product) => {
   const fromVariants = storedColorVariants(product);
   const names = new Set(fromVariants.map((v) => colorSlug(v.color)));
   const extras = uniqueColorNames(
-    asArray(product?.colorOptions || product?.colors || (product?.color ? [product.color] : []))
+    [...asArray(product?.colorOptions), ...asArray(product?.colors), product?.color]
       .map((c) => (typeof c === 'string' ? c : c?.color))
       .filter(Boolean)
   )
@@ -161,12 +161,7 @@ export const productSnapshotForCart = (product, selectedColor) => {
 
 export const galleryForColor = (product, selectedColor) => {
   const stored = storedColorVariants(product);
-  const activeStored = stored.find((v) => colorsMatch(v.color, selectedColor));
-  if (activeStored) {
-    return variantGalleryImages(activeStored);
-  }
-
-  const active = findVariantByColor(product, selectedColor);
+  const active = stored.find((v) => colorsMatch(v.color, selectedColor));
   const variantImgs = variantGalleryImages(active);
   if (variantImgs.length) return variantImgs;
 
@@ -184,6 +179,10 @@ export const galleryForColor = (product, selectedColor) => {
       mainImages = [fallback.trim()];
     }
   }
+  if (selectedColor) {
+    const colorImages = new Set(stored.flatMap((variant) => variant.images));
+    return mainImages.filter((url) => !colorImages.has(url));
+  }
   if (mainImages.length === 0) {
     const fallback = listProductColorVariants(product).flatMap((v) => v.images || []);
     if (fallback.length) return fallback;
@@ -192,6 +191,7 @@ export const galleryForColor = (product, selectedColor) => {
 };
 
 export const emptyAdminColorVariant = () => ({
+  editorId: crypto.randomUUID(),
   color: '',
   hex: '',
   image: '',
@@ -203,7 +203,6 @@ export const emptyAdminColorVariant = () => ({
 export const toAdminColorVariants = (raw, extraNames = []) => {
   const stored = mergeVariantsByColor(Array.isArray(raw) ? raw : []);
   const names = uniqueColorNames([...stored.map((v) => v.color), ...asArray(extraNames)]);
-  if (!names.length) return [emptyAdminColorVariant()];
   return names.map((color) => {
     const v = stored.find((item) => colorsMatch(item.color, color)) || {
       color,
@@ -214,6 +213,7 @@ export const toAdminColorVariants = (raw, extraNames = []) => {
       price: null,
     };
     return {
+      ...emptyAdminColorVariant(),
       color: v.color,
       hex: v.hex || '',
       image: v.image || '',
@@ -225,24 +225,41 @@ export const toAdminColorVariants = (raw, extraNames = []) => {
 };
 
 export const toAdminColorVariantsFromProduct = (product) =>
-  toAdminColorVariants(storedColorVariants(product), product?.colorOptions || []);
+  toAdminColorVariants(listProductColorVariants(product));
 
-/** Do not copy the product gallery onto every color — that makes every swatch show the same photos. */
-export const buildColorVariantsPayload = (list) =>
-  mergeVariantsByColor(list)
-    .map((n) => {
-      if (!n.color && !n.images.length) return null;
-      const payload = {
-        color: n.color,
-        hex: n.hex || '',
-        image: n.images[0] || '',
-        images: n.images || [],
-      };
-      if (n.stock !== null && n.stock !== undefined) payload.stock = n.stock;
-      if (n.price !== null && n.price !== undefined) payload.price = n.price;
-      return payload;
-    })
-    .filter(Boolean);
+export const buildColorVariantsPayload = (list) => {
+  const seen = new Set();
+  return list.flatMap((row) => {
+    const variant = normalizeColorVariant(row);
+    const hasStock = row.stock !== '' && row.stock != null;
+    const hasPrice = row.price !== '' && row.price != null;
+    if (!variant.color && !variant.images.length && !variant.hex && !hasStock && !hasPrice) return [];
+    if (!variant.color) throw new Error('Enter a name for each color you added, or remove the empty row.');
+
+    const slug = colorSlug(variant.color);
+    const name = '"' + variant.color + '"';
+    if (seen.has(slug)) throw new Error(name + ' is listed twice. Keep one row per color.');
+    seen.add(slug);
+    if (variant.hex && !/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(variant.hex)) {
+      throw new Error('Enter a valid hex color for ' + name + '.');
+    }
+    if (hasStock && (!Number.isInteger(variant.stock) || variant.stock < 0)) {
+      throw new Error('Enter a whole stock quantity for ' + name + '.');
+    }
+    if (hasPrice && (!Number.isFinite(variant.price) || variant.price < 0)) {
+      throw new Error('Enter a valid price for ' + name + '.');
+    }
+
+    return [{
+      color: variant.color,
+      hex: variant.hex,
+      image: variant.image,
+      images: variant.images,
+      ...(hasStock && { stock: variant.stock }),
+      ...(hasPrice && { price: variant.price }),
+    }];
+  });
+};
 
 export const swatchCssColor = (variant) => {
   const hex = String(variant?.hex || '').trim();

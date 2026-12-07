@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
-import { getLiveImageUrl, handleImageError } from '../../utils/imageFallback';
+import { handleImageError } from '../../utils/imageFallback';
 
-const RAKSHA_BANDAN_IMAGE = getLiveImageUrl('https://ik.imagekit.io/pyd0fawt1/raksha-bandan-sale');
+const RAKSHA_BANDAN_IMAGE = 'https://ik.imagekit.io/sumitchoicetime/raksha-bandan-sale.jpeg';
 
 const RakshabandanSale = () => (
   <div className="relative w-full overflow-hidden bg-brown-50">

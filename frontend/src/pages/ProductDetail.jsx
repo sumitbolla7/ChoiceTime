@@ -31,7 +31,13 @@ const ProductDetail = () => {
   const [loading, setLoading] = useState(true);
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [selectedSize, setSelectedSize] = useState('');
-  const [selectedColor, setSelectedColor] = useState('');
+  const selectedColor = pickDefaultColor(product, searchParams.get('color'));
+  const selectColor = (color) => {
+    const next = new URLSearchParams(searchParams);
+    next.set('color', colorSlug(color));
+    setSearchParams(next, { replace: true });
+    setSelectedImageIndex(0);
+  };
   const [selectedBoxType, setSelectedBoxType] = useState('');
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [relatedProducts, setRelatedProducts] = useState([]);
@@ -103,7 +109,7 @@ const ProductDetail = () => {
           const loadedProduct = directData.data.product;
           setProduct(loadedProduct);
           if (loadedProduct.sizes?.length > 0) setSelectedSize(loadedProduct.sizes[0]);
-          setSelectedColor(pickDefaultColor(loadedProduct, searchParams.get('color')));
+          setSelectedImageIndex(0);
           if (loadedProduct.boxOptions?.length > 0) {
             const firstBox = loadedProduct.boxOptions[0];
             setSelectedBoxType(typeof firstBox === 'string' ? firstBox : (firstBox.name || ''));
@@ -183,7 +189,7 @@ const ProductDetail = () => {
         const loadedProduct = foundData.data.product;
         setProduct(loadedProduct);
         if (loadedProduct.sizes?.length > 0) setSelectedSize(loadedProduct.sizes[0]);
-        setSelectedColor(pickDefaultColor(loadedProduct, searchParams.get('color')));
+        setSelectedImageIndex(0);
         if (loadedProduct.boxOptions?.length > 0) {
           const firstBox = loadedProduct.boxOptions[0];
           setSelectedBoxType(typeof firstBox === 'string' ? firstBox : firstBox.name);
@@ -438,26 +444,6 @@ const ProductDetail = () => {
     });
   };
 
-  useEffect(() => {
-    if (!product) return;
-    const urlColor = searchParams.get('color');
-    if (!urlColor) return;
-    const fromUrl = findVariantByColor(product, urlColor);
-    if (fromUrl && !colorsMatch(selectedColor, fromUrl.color)) {
-      setSelectedColor(fromUrl.color);
-      setSelectedImageIndex(0);
-    }
-  }, [searchParams, product]);
-
-  useEffect(() => {
-    if (!selectedColor) return;
-    const slug = colorSlug(selectedColor);
-    if (searchParams.get('color') === slug) return;
-    const next = new URLSearchParams(searchParams);
-    next.set('color', slug);
-    setSearchParams(next, { replace: true });
-  }, [selectedColor]);
-
   if (loading) return <LoadingState />;
   if (!product) return <NotFoundState />;
 
@@ -467,6 +453,8 @@ const ProductDetail = () => {
   if (productImages.length === 0) {
     productImages = [getPlaceholderImage(400, 400)];
   }
+  const galleryImageUrl = (url) => getLiveImageUrl(url);
+  const mainImageUrl = galleryImageUrl(productImages[Math.min(selectedImageIndex, productImages.length - 1)]);
   const variantPrice =
     activeColorVariant?.price !== null && activeColorVariant?.price !== undefined
       ? Number(activeColorVariant.price)
@@ -534,7 +522,8 @@ const ProductDetail = () => {
                         }`}
                       >
                         <img
-                          src={getLiveImageUrl(img)}
+                          key={img}
+                          src={galleryImageUrl(img)}
                           alt={`${(product?.name || 'Product')} ${idx + 1}`}
                           className="w-full h-full object-cover"
                           onError={(e) => handleImageError(e, 100, 100)}
@@ -615,7 +604,8 @@ const ProductDetail = () => {
                   )}
 
                   <img
-                    src={getLiveImageUrl(productImages[Math.min(selectedImageIndex, productImages.length - 1)])}
+                    key={mainImageUrl}
+                    src={mainImageUrl}
                     alt={(product?.name || 'Product')}
                     className="w-full h-full object-cover"
                     onError={(e) => handleImageError(e, 600, 600)}
@@ -641,7 +631,8 @@ const ProductDetail = () => {
                         }`}
                       >
                         <img
-                          src={getLiveImageUrl(img)}
+                          key={img}
+                          src={galleryImageUrl(img)}
                           alt={`${(product?.name || 'Product')} ${idx + 1}`}
                           className="w-full h-full object-cover"
                           onError={(e) => handleImageError(e, 80, 80)}
@@ -665,16 +656,15 @@ const ProductDetail = () => {
                           key={variant.color}
                           type="button"
                           title={variant.color}
-                          onClick={() => {
-                            setSelectedColor(variant.color);
-                            setSelectedImageIndex(0);
-                          }}
+                          aria-pressed={isSelected}
+                          onClick={() => selectColor(variant.color)}
                           className={`relative w-8 h-8 sm:w-9 sm:h-9 rounded-full border-2 overflow-hidden transition-all ${
                             isSelected ? 'border-gray-900 ring-2 ring-gray-900/15 scale-110' : 'border-gray-200 hover:border-gray-400'
                           } ${out ? 'opacity-50' : ''}`}
                         >
                           {thumb ? (
                             <img
+                              key={thumb}
                               src={getLiveImageUrl(thumb)}
                               alt={variant.color}
                               className="w-full h-full object-cover"
@@ -792,10 +782,8 @@ const ProductDetail = () => {
                         <button
                           key={variant.color}
                           type="button"
-                          onClick={() => {
-                            setSelectedColor(variant.color);
-                            setSelectedImageIndex(0);
-                          }}
+                          aria-pressed={isSelected}
+                          onClick={() => selectColor(variant.color)}
                           className={`relative px-3 py-1.5 rounded-lg border-2 transition-all duration-200 flex items-center gap-2 text-xs shadow-sm ${
                             isSelected
                               ? 'border-gray-900 bg-gray-900 text-white font-bold ring-2 ring-gray-900/20 scale-105'
@@ -804,6 +792,7 @@ const ProductDetail = () => {
                         >
                           {variantImg ? (
                             <img
+                              key={variantImg}
                               src={getLiveImageUrl(variantImg)}
                               alt={variant.color}
                               className="w-5 h-5 object-cover rounded-full border border-gray-300 flex-shrink-0"

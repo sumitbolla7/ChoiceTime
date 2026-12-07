@@ -3,7 +3,8 @@ const getApiBaseUrl = () => {
   const envUrl = import.meta.env.VITE_API_BASE_URL;
   if (envUrl) {
     // If env var is set, ensure it ends with /api
-    return envUrl.endsWith('/api') ? envUrl : `${envUrl.replace(/\/$/, '')}/api`;
+    const baseUrl = envUrl.trim().replace(/\/+$/, '');
+    return baseUrl.endsWith('/api') ? baseUrl : `${baseUrl}/api`;
   }
   // Default to production API
   return 'https://api.choicetime.in/api';
@@ -333,7 +334,7 @@ export const productAPI = {
   },
 
   getProductById: async (id) => {
-    return apiRequest(`/products/${id}`, { cache: { ttlMs: 5 * 60 * 1000 } });
+    return apiRequest(`/products/${id}`);
   },
 
   getWatches: async (params = {}) => productAPI.getProducts('watches', params),
@@ -374,6 +375,10 @@ export const productAPI = {
   },
 };
 
+export const mediaAPI = {
+  getUploadAuth: () => apiRequest('/imagekit/auth', { signal: AbortSignal.timeout(15000) }),
+};
+
 export const adminAPI = {
   getSummary: async () => apiRequest('/admin/summary'),
   getOrders: async () => apiRequest('/admin/orders'),
@@ -398,6 +403,8 @@ export const adminAPI = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  getProductImageUploadAuth: async () =>
+    apiRequest('/imagekit/product-image-auth', { signal: AbortSignal.timeout(15000) }),
   updateProduct: async (id, payload) =>
     apiRequest(`/admin/products/${id}`, {
       method: 'PUT',

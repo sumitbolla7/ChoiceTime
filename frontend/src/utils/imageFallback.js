@@ -6,24 +6,23 @@ export const getPlaceholderImage = (width = 400, height = 400) => {
 
 /**
  * Image CDN routing:
- * Serve from sujatha8979 first (fresh bandwidth). If that account is down,
- * swap to the next ImageKit account that still has the same file path,
- * then Cloudinary, then a local SVG placeholder.
- *
- *   sujatha8979 → pyd0fawt1 → sumitbvalorant → l6od6mlo3j → Cloudinary → SVG
+ * Try legacy catalog mirrors for known mirrored accounts before showing a placeholder.
  */
 
-export const PRIMARY_IK_ACCOUNT = 'sujatha8979';
-
+const configuredEndpoint = import.meta.env.VITE_IMAGEKIT_URL_ENDPOINT;
+const deliveryAccount = import.meta.env.VITE_IMAGEKIT_DELIVERY_ONLY === 'true'
+  ? /^https:\/\/ik\.imagekit\.io\/([\w-]+)\/?$/.exec(configuredEndpoint || '')?.[1]
+  : undefined;
 const IK_ACCOUNTS = [
   'sujatha8979',
+  'sumitchoicetime',
   'pyd0fawt1',
   'sumitbvalorant',
   'l6od6mlo3j',
 ];
 
 function getIkAccount(src) {
-  const m = String(src).match(/ik\.imagekit\.io\/([^/]+)\//);
+  const m = String(src).match(/^https:\/\/ik\.imagekit\.io\/([^/]+)\//);
   return m ? m[1] : '';
 }
 
@@ -32,76 +31,60 @@ function swapIkAccount(src, newAccount) {
 }
 
 function fileNameFromSrc(src) {
-  return decodeURIComponent(String(src).split('/').pop().split('?')[0] || '');
+  const name = String(src).split('?')[0].split('/').pop() || '';
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
+  }
 }
 
-/** Point ImageKit URLs at the live (lowest-bandwidth-used) account. */
+/** Keep the source URL for catalog images. The API handles mirrored delivery accounts. */
 export const getLiveImageUrl = (src) => {
   if (!src || typeof src !== 'string') return src;
-  if (!src.includes('ik.imagekit.io/')) return src;
-  if (src.startsWith('data:')) return src;
-  return swapIkAccount(src, PRIMARY_IK_ACCOUNT);
+  if (deliveryAccount && src.startsWith('https://i.ibb.co/')) {
+    return src.replace('https://i.ibb.co/', `https://ik.imagekit.io/${deliveryAccount}/site/imgbb/`);
+  }
+  return src;
 };
 
 function extraPathsForAccount(src, account) {
   const fileName = fileNameFromSrc(src);
   if (!fileName) return [];
   return [
-    `https://ik.imagekit.io/${account}/${fileName}`,
-    `https://ik.imagekit.io/${account}/uploads/${fileName}`,
+    `https://ik.imagekit.io/${account}/${encodeURIComponent(fileName)}`,
+    `https://ik.imagekit.io/${account}/uploads/${encodeURIComponent(fileName)}`,
   ];
 }
 
-export const handleImageError = (e, width = 400, height = 400) => {
-  const img = e.target;
-  if (!img) return;
+export const handleImageError = (event, width = 400, height = 400) => {
+  const img = event.currentTarget || event.target;
+  const current = img?.src || '';
+  if (!current || current.startsWith('data:image/svg+xml')) return;
 
-  const currentSrc = img.src || '';
-  if (currentSrc.startsWith('data:image/svg+xml')) return;
+  const fallbackInProgress = img.dataset.imageFallbackLast === current;
+  const original = fallbackInProgress ? img.dataset.imageFallbackOriginal : current;
+  const tried = new Set(fallbackInProgress ? img.dataset.imageFallbackTried.split('|') : []);
+  tried.add(current);
 
-  const triedStr = img.getAttribute('data-tried-cdn') || '';
-  const tried = new Set(triedStr ? triedStr.split(',') : []);
-  const originalSrc = img.getAttribute('data-original-src') || currentSrc;
-  if (!img.getAttribute('data-original-src')) {
-    img.setAttribute('data-original-src', originalSrc);
-  }
-
-  const currentAccount = getIkAccount(currentSrc);
-  if (currentAccount) tried.add(currentAccount);
-
-  const pathTried = img.getAttribute('data-tried-paths') || '';
-  const triedPaths = new Set(pathTried ? pathTried.split('||') : []);
-  triedPaths.add(currentSrc.split('?')[0]);
-
-  for (const account of IK_ACCOUNTS) {
-    const candidates = currentSrc.includes('ik.imagekit.io/')
-      ? [swapIkAccount(originalSrc, account), ...extraPathsForAccount(originalSrc, account)]
-      : extraPathsForAccount(originalSrc, account);
-
-    for (const next of candidates) {
-      const key = next.split('?')[0];
-      if (triedPaths.has(key)) continue;
-      tried.add(account);
-      triedPaths.add(key);
-      img.setAttribute('data-tried-cdn', [...tried].join(','));
-      img.setAttribute('data-tried-paths', [...triedPaths].join('||'));
-      img.src = next;
-      return;
-    }
-    tried.add(account);
-  }
-
-  if (!tried.has('cloudinary')) {
-    tried.add('cloudinary');
-    img.setAttribute('data-tried-cdn', [...tried].join(','));
-    const fileName = fileNameFromSrc(originalSrc);
-    const baseName = fileName.split('.')[0].split('_')[0];
-    if (baseName && !baseName.startsWith('data:') && baseName.length > 3) {
-      img.src = `https://res.cloudinary.com/dndqnoxqg/image/upload/${baseName}.jpg`;
-      return;
+  const account = getIkAccount(original);
+  const mirrored = IK_ACCOUNTS.includes(account);
+  const candidates = mirrored ? IK_ACCOUNTS.map((candidate) => swapIkAccount(original, candidate)) : [];
+  if (mirrored && !deliveryAccount) {
+    candidates.push(...IK_ACCOUNTS.flatMap((candidate) => extraPathsForAccount(original, candidate)));
+    const publicId = fileNameFromSrc(original).split('.')[0].split('_')[0];
+    if (publicId.length > 3) {
+      candidates.push('https://res.cloudinary.com/dndqnoxqg/image/upload/' + encodeURIComponent(publicId) + '.jpg');
     }
   }
 
-  img.onerror = null;
+  const next = candidates.find((candidate) => !tried.has(candidate));
+  if (next) {
+    img.dataset.imageFallbackOriginal = original;
+    img.dataset.imageFallbackTried = [...tried].join('|');
+    img.src = next;
+    img.dataset.imageFallbackLast = img.src;
+    return;
+  }
   img.src = getPlaceholderImage(width, height);
 };

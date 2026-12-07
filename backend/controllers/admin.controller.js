@@ -2,7 +2,6 @@ import User from '../models/User.js';
 import Order from '../models/Order.js';
 import { applyCancellationRefunds } from '../services/orderCancellationRefunds.js';
 import Product from '../models/Product.js';
-import { rewriteProductImages } from '../utils/imageCdn.js';
 import Category from '../models/Category.js';
 import Review from '../models/Review.js';
 import ShippingReturnPolicy from '../models/ShippingReturnPolicy.js';
@@ -51,11 +50,12 @@ const collectVariantImages = (v) => {
   return imgs;
 };
 
-/** Empty array is allowed. If any variants are sent, each needs a name and at least one image. */
+/** A named color can use the product gallery until its own photos are added. */
 const sanitizeColorVariants = (raw) => {
   if (raw === undefined) return { skip: true };
   if (!Array.isArray(raw)) return { error: 'colorVariants must be an array' };
   const variants = [];
+  const colors = new Set();
   for (const v of raw) {
     if (!v || typeof v !== 'object') continue;
     const color = String(v.color || '').trim();
@@ -67,15 +67,19 @@ const sanitizeColorVariants = (raw) => {
       (v.price !== undefined && v.price !== null && v.price !== '');
     if (!color && images.length === 0 && !hasOptional) continue;
     if (!color) return { error: 'Each color variant needs a color name' };
+    const key = color.toLowerCase().replace(/\s+/g, '-');
+    if (colors.has(key)) return { error: `"${color}" is listed more than once` };
+    colors.add(key);
+    if (hex && !/^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(hex)) return { error: `Invalid hex color for "${color}"` };
     const item = { color, hex, image: images[0] || '', images };
     if (v.stock !== undefined && v.stock !== null && v.stock !== '') {
       const n = Number(v.stock);
-      if (Number.isNaN(n) || n < 0) return { error: `Invalid stock for color "${color}"` };
+      if (!Number.isInteger(n) || n < 0) return { error: `Invalid stock for color "${color}"` };
       item.stock = n;
     }
     if (v.price !== undefined && v.price !== null && v.price !== '') {
       const n = Number(v.price);
-      if (Number.isNaN(n) || n < 0) return { error: `Invalid price for color "${color}"` };
+      if (!Number.isFinite(n) || n < 0) return { error: `Invalid price for color "${color}"` };
       item.price = n;
     }
     variants.push(item);
@@ -300,7 +304,7 @@ export const getAdminProducts = async (req, res) => {
       success: true,
       data: {
         products: products.map((p) =>
-          rewriteProductImages({
+          ({
             ...p,
             colorVariants:
               Array.isArray(p.colorVariants) && p.colorVariants.length
@@ -503,6 +507,9 @@ export const updateProduct = async (req, res) => {
         return res.status(400).json({ success: false, message: variantResult.error });
       }
       updatePayload.colorVariants = variantResult.variants;
+      if (variantResult.variants.length === 0 && updatePayload.colorOptions?.length === 0) {
+        updatePayload.color = '';
+      }
       const merged = Array.isArray(updatePayload.images)
         ? [...updatePayload.images]
         : Array.isArray(productData.images)
