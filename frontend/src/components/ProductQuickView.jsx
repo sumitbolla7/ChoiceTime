@@ -5,7 +5,7 @@ import { useWishlist } from '../context/WishlistContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/ToastContainer';
 import { Link } from 'react-router-dom';
-import { getLiveImageUrl, handleImageError } from '../utils/imageFallback';
+import { getLiveImageUrl, getPlaceholderImage, handleImageError } from '../utils/imageFallback';
 import {
   listProductColorVariants,
   pickDefaultColor,
@@ -27,7 +27,7 @@ const ProductQuickView = ({ product, isOpen, onClose }) => {
   const [selectedColor, setSelectedColor] = useState('');
   const [selectedBoxType, setSelectedBoxType] = useState('');
   const [quantity, setQuantity] = useState(1);
-  const [mainImage, setMainImage] = useState(product?.images?.[0] || product?.image || '');
+  const [selectedImage, setSelectedImage] = useState('');
 
   const isWatch = (product?.category || '').toLowerCase().includes('watch');
 
@@ -36,8 +36,7 @@ const ProductQuickView = ({ product, isOpen, onClose }) => {
       setSelectedSize(isWatch ? '' : (product.sizes?.[0] || ''));
       const initialColor = pickDefaultColor(product);
       setSelectedColor(initialColor);
-      const gallery = galleryForColor(product, initialColor);
-      setMainImage(gallery[0] || product.images?.[0] || product.image || '');
+      setSelectedImage('');
       const firstBox = product.boxOptions?.[0];
       setSelectedBoxType(firstBox ? (typeof firstBox === 'string' ? firstBox : firstBox.name) : '');
     }
@@ -50,6 +49,7 @@ const ProductQuickView = ({ product, isOpen, onClose }) => {
   const alreadyInCart = isProductInCart(quickViewProductId, selectedColor);
   const activeColor = findVariantByColor(product, selectedColor);
   const galleryImages = galleryForColor(product, selectedColor);
+  const mainImage = (galleryImages.includes(selectedImage) ? selectedImage : galleryImages[0]) || getPlaceholderImage();
   const variantPrice =
     activeColor?.price !== null && activeColor?.price !== undefined ? Number(activeColor.price) : null;
   const price =
@@ -119,14 +119,14 @@ const ProductQuickView = ({ product, isOpen, onClose }) => {
               {/* Images */}
               <div>
                 <div className="aspect-square bg-gray-100 rounded-lg overflow-hidden mb-4">
-                  <img src={getLiveImageUrl(mainImage || galleryImages[0])} alt={product.name} className="w-full h-full object-cover" onError={handleImageError} />
+                  <img src={getLiveImageUrl(mainImage)} alt={product.name} className="w-full h-full object-cover" onError={handleImageError} />
                 </div>
                 {galleryImages.length > 1 && (
                   <div className="flex gap-2 overflow-x-auto">
                     {galleryImages.slice(0, 4).map((img, idx) => (
                       <button
                         key={idx}
-                        onClick={() => setMainImage(img)}
+                        onClick={() => setSelectedImage(img)}
                         className={`flex-shrink-0 w-20 h-20 rounded border-2 overflow-hidden ${
                           mainImage === img ? 'border-gray-900' : 'border-gray-200'
                         }`}
@@ -191,8 +191,7 @@ const ProductQuickView = ({ product, isOpen, onClose }) => {
                             title={variant.color}
                             onClick={() => {
                               setSelectedColor(variant.color);
-                              const next = galleryForColor(product, variant.color);
-                              if (next[0]) setMainImage(next[0]);
+                              setSelectedImage('');
                             }}
                             className={`w-10 h-10 rounded-full border-2 overflow-hidden ${
                               isSelected ? 'border-gray-900' : 'border-gray-300'

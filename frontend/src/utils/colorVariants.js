@@ -159,35 +159,34 @@ export const productSnapshotForCart = (product, selectedColor) => {
   return snapshot;
 };
 
+export const productGalleryImages = (product) => {
+  const rawImages = product?.images;
+  let candidates = [];
+  if (typeof rawImages === 'string') candidates = [rawImages];
+  if (Array.isArray(rawImages)) candidates = rawImages;
+  else if (rawImages && typeof rawImages === 'object') {
+    const position = (key) => Number(key.replace(/\D/g, ''));
+    candidates = Object.keys(rawImages).sort((a, b) => position(a) - position(b)).map((key) => rawImages[key]);
+  }
+  const images = candidates.filter((url) => typeof url === 'string' && url.trim()).map((url) => url.trim());
+  if (images.length) return [...new Set(images)];
+
+  const cover = [product?.image, product?.thumbnail].find((url) => typeof url === 'string' && url.trim());
+  return cover ? [cover.trim()] : [];
+};
+
 export const galleryForColor = (product, selectedColor) => {
   const stored = storedColorVariants(product);
   const active = stored.find((v) => colorsMatch(v.color, selectedColor));
-  const variantImgs = variantGalleryImages(active);
-  if (variantImgs.length) return variantImgs;
+  if (active?.images.length) return active.images;
 
-  let mainImages = [];
-  if (Array.isArray(product?.images) && product.images.length > 0) {
-    mainImages = product.images.filter((img) => img && typeof img === 'string' && img.trim() !== '');
-  } else if (product?.images && typeof product.images === 'object') {
-    const keys = Object.keys(product.images).filter(
-      (k) => product.images[k] && typeof product.images[k] === 'string' && product.images[k].trim() !== ''
-    );
-    mainImages = keys.map((k) => product.images[k].trim());
-  } else if (product?.image || product?.thumbnail) {
-    const fallback = product.image || product.thumbnail;
-    if (fallback && typeof fallback === 'string' && fallback.trim() !== '') {
-      mainImages = [fallback.trim()];
-    }
-  }
+  const mainImages = productGalleryImages(product);
+  const colorImages = new Set(stored.flatMap((variant) => variant.images));
   if (selectedColor) {
-    const colorImages = new Set(stored.flatMap((variant) => variant.images));
-    return mainImages.filter((url) => !colorImages.has(url));
+    const sharedImages = mainImages.filter((url) => !colorImages.has(url));
+    if (sharedImages.length) return sharedImages;
   }
-  if (mainImages.length === 0) {
-    const fallback = listProductColorVariants(product).flatMap((v) => v.images || []);
-    if (fallback.length) return fallback;
-  }
-  return mainImages;
+  return mainImages.length ? mainImages : [...colorImages];
 };
 
 export const emptyAdminColorVariant = () => ({

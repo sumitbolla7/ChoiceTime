@@ -4,8 +4,8 @@ import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { useWishlist } from '../context/WishlistContext';
 import LoginModal from './LoginModal';
-import { handleImageError, getLiveImageUrl } from '../utils/imageFallback';
-import { listProductColorVariants, colorSlug, swatchCssColor, productSnapshotForCart } from '../utils/colorVariants';
+import { getPlaceholderImage, handleImageError, getLiveImageUrl } from '../utils/imageFallback';
+import { galleryForColor, listProductColorVariants, colorSlug, swatchCssColor, productSnapshotForCart } from '../utils/colorVariants';
 
 const ProductCard = ({ product }) => {
   const { addToCart, isProductInCart } = useCart();
@@ -23,39 +23,7 @@ const ProductCard = ({ product }) => {
 
   const [previewVariant, setPreviewVariant] = useState(null);
 
-  // Data Normalization - support array, object { image1, image2, ... }, or single image/thumbnail
-  let productImages = [];
-  if (product.images) {
-    if (Array.isArray(product.images)) {
-      productImages = product.images.filter(img => img && typeof img === 'string' && img.trim() !== '');
-    } else if (typeof product.images === 'object') {
-      const keys = Object.keys(product.images).filter(k => product.images[k] && typeof product.images[k] === 'string' && product.images[k].trim() !== '');
-      keys.sort((a, b) => {
-        const nA = parseInt(String(a).replace(/\D/g, ''), 10) || 0;
-        const nB = parseInt(String(b).replace(/\D/g, ''), 10) || 0;
-        return nA - nB;
-      });
-      productImages = keys.map(k => product.images[k].trim());
-    }
-  }
-  // Extract colorVariant images if product.images is empty
-  if (productImages.length === 0 && Array.isArray(product.colorVariants) && product.colorVariants.length > 0) {
-    const vImgs = product.colorVariants.map(v => typeof v === 'object' ? v.image : null).filter(img => img && typeof img === 'string' && img.trim() !== '');
-    if (vImgs.length > 0) productImages = vImgs;
-  }
-
-  if (productImages.length === 0) {
-    const fallbackImage =
-      product.image ||
-      product.thumbnail ||
-      (product.images && product.images.image1) ||
-      (product.images && product.images.image2) ||
-      (product.images && product.images.image3) ||
-      (product.images && product.images.image4);
-    if (fallbackImage && typeof fallbackImage === 'string' && fallbackImage.trim() !== '') {
-      productImages = [fallbackImage.trim()];
-    }
-  }
+  const productImages = galleryForColor(product);
   
   const isWatch = (product.category || '').toLowerCase().includes('watch');
   const isLens = (product.category || '').toLowerCase().includes('lens');
@@ -86,7 +54,7 @@ const ProductCard = ({ product }) => {
   }
   
   // Determine which images to show
-  let defaultImageSrc = 'https://via.placeholder.com/400x500?text=No+Image';
+  let defaultImageSrc = getPlaceholderImage(400, 500);
   let hoverImageSrc = null;
   
   if (productImages.length > 0) {

@@ -512,8 +512,8 @@ export const updateProduct = async (req, res) => {
       }
       const merged = Array.isArray(updatePayload.images)
         ? [...updatePayload.images]
-        : Array.isArray(productData.images)
-          ? [...productData.images]
+        : Array.isArray(existing.images)
+          ? [...existing.images]
           : [];
       (variantResult.variants || []).forEach((v) => {
         (v.images || []).forEach((url) => {

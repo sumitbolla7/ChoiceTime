@@ -93,7 +93,7 @@ function validateUploadAuth(auth) {
 }
 
 // Upload image to ImageKit
-const uploadImage = async (file, onProgress, getAuth, expectedUrlPrefix) => {
+const uploadImage = async (file, onProgress, getAuth) => {
   if (file.type && !file.type.startsWith('image/')) {
     throw new Error('Choose an image file.');
   }
@@ -123,7 +123,7 @@ const uploadImage = async (file, onProgress, getAuth, expectedUrlPrefix) => {
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300 && xhr.response?.url) {
         const response = xhr.response;
-        if (expectedUrlPrefix && !response.url.startsWith(expectedUrlPrefix)) {
+        if (auth.expectedUrlPrefix && !response.url.startsWith(auth.expectedUrlPrefix)) {
           reject(new Error('ImageKit returned an unexpected upload account.'));
           return;
         }
@@ -148,14 +148,18 @@ export const uploadImageToCloudinary = (file, onProgress) =>
 export const uploadProductImage = (file, onProgress) =>
   uploadImage(file, onProgress, async () => {
     try {
-      return await adminAPI.getProductImageUploadAuth();
+      const auth = await adminAPI.getProductImageUploadAuth();
+      return { ...auth, expectedUrlPrefix: 'https://ik.imagekit.io/sumitb9767/uploads/' };
     } catch (error) {
       if (error.response?.status === 404) {
-        throw new Error('The API is missing the product image upload route. Deploy the updated backend.');
+        // Keep uploads working while the backend still exposes only the legacy route.
+        const auth = await getImageKitAuth();
+        if (!auth.publicKey) throw new Error('The legacy upload public key is missing. Deploy the updated image API or configure VITE_IMAGEKIT_PUBLIC_KEY.');
+        return auth;
       }
       throw error;
     }
-  }, 'https://ik.imagekit.io/sumitb9767/uploads/');
+  });
 
 // Upload video to ImageKit
 export const uploadVideoToCloudinary = async (file, onProgress) => {

@@ -70,6 +70,10 @@ export const handleImageError = (event, width = 400, height = 400) => {
   const account = getIkAccount(original);
   const mirrored = IK_ACCOUNTS.includes(account);
   const candidates = mirrored ? IK_ACCOUNTS.map((candidate) => swapIkAccount(original, candidate)) : [];
+  const mirroredImgbbPrefix = deliveryAccount && `https://ik.imagekit.io/${deliveryAccount}/site/imgbb/`;
+  if (mirroredImgbbPrefix && original.startsWith(mirroredImgbbPrefix)) {
+    candidates.unshift(original.replace(mirroredImgbbPrefix, 'https://i.ibb.co/'));
+  }
   if (mirrored && !deliveryAccount) {
     candidates.push(...IK_ACCOUNTS.flatMap((candidate) => extraPathsForAccount(original, candidate)));
     const publicId = fileNameFromSrc(original).split('.')[0].split('_')[0];

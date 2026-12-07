@@ -20,6 +20,7 @@ import {
   toAdminColorVariants,
   toAdminColorVariantsFromProduct,
   collectImagesFromVariants,
+  productGalleryImages,
 } from '../utils/colorVariants';
 
 const statusOptions = ['pending', 'processing', 'shipped', 'delivered', 'cancelled'];
@@ -1283,6 +1284,7 @@ const AdminDashboard = () => {
   const handleEditProduct = (product) => {
     setEditingProduct(product);
     const colorVariants = toAdminColorVariantsFromProduct(product);
+    const productPhotos = productGalleryImages(product);
     const price = Number(product.price || product.finalPrice || 0);
     const originalPrice = Number(product.originalPrice || product.price || 0);
     // Calculate discount automatically
@@ -1299,7 +1301,7 @@ const AdminDashboard = () => {
       discountPercent: calculatedDiscount,
       subCategory: subCategoryValues(product.subCategory),
       stock: product.stock ?? 10,
-      images: product.images?.join(', ') || '',
+      images: productPhotos.join(', '),
       description: product.description || '',
       isNewArrival: product.isNewArrival || false,
       onSale: product.onSale || false,
@@ -1333,10 +1335,7 @@ const AdminDashboard = () => {
       pageNumberCategory: product.pageNumberCategory || '',
     });
     const colorPhotos = new Set(collectImagesFromVariants(colorVariants));
-    const productPhotos = Array.isArray(product.images) && product.images.length
-      ? product.images
-      : [product.image || product.thumbnail];
-    setUploadedImageUrls(productPhotos.filter((url) => url && !colorPhotos.has(url)));
+    setUploadedImageUrls(productPhotos.filter((url) => !colorPhotos.has(url)));
     setActiveSection('edit-product');
   };
 
