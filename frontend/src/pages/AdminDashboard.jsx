@@ -177,7 +177,7 @@ const AdminDashboard = () => {
   const [savingProduct, setSavingProduct] = useState(false);
   const savingProductRef = useRef(false);
   const [imageUploadProgress, setImageUploadProgress] = useState(0);
-  const imageInputRef = useRef(null);
+  const [imageUploadErrors, setImageUploadErrors] = useState([]);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState({ type: '', text: '' });
   const [navCategories, setNavCategories] = useState([]);
@@ -1195,6 +1195,7 @@ const AdminDashboard = () => {
   };
 
   const resetForm = () => {
+    setImageUploadErrors([]);
     setProductForm({
       category: navCategories.length > 0 ? '' : productCategory,
       name: '',
@@ -1240,41 +1241,29 @@ const AdminDashboard = () => {
 
   // Image upload handlers
   const handleImageUpload = async (e) => {
-    const files = Array.from(e.target.files);
+    const files = Array.from(e.currentTarget.files);
+    e.currentTarget.value = '';
     if (!files.length) return;
 
     setImageUploading(true);
-    let completedCount = 0;
+    setImageUploadErrors([]);
 
-    for (const file of files) {
-      if (!file.type.startsWith('image/')) {
-        setMessage({ type: 'error', text: `${file.name}: only image files are allowed.` });
-        completedCount++;
-        continue;
-      }
-      try {
-        setImageUploadProgress(Math.round((completedCount / files.length) * 100));
-        const result = await uploadProductImage(file, (progress) => {
-          const overallProgress = Math.round(((completedCount + progress / 100) / files.length) * 100);
-          setImageUploadProgress(overallProgress);
-        });
-        if (result.success && result.url) {
+    try {
+      for (const [index, file] of files.entries()) {
+        try {
+          setImageUploadProgress(Math.round((index / files.length) * 100));
+          const result = await uploadProductImage(file, (progress) => {
+            setImageUploadProgress(Math.round(((index + progress / 100) / files.length) * 100));
+          });
           setUploadedImageUrls((prev) => [...prev, result.url]);
-        } else {
-          setMessage({ type: 'error', text: `Failed to upload ${file.name}` });
+        } catch (error) {
+          setImageUploadErrors((previous) => [...previous, `${file.name}: ${error.message || 'Image upload failed.'}`]);
         }
-        completedCount++;
-      } catch (error) {
-        console.error('Image upload failed:', error);
-        setMessage({ type: 'error', text: `${file.name}: ${error.message || 'Image upload failed.'}` });
-        completedCount++;
       }
+    } finally {
+      setImageUploading(false);
+      setImageUploadProgress(0);
     }
-
-    setImageUploading(false);
-    setImageUploadProgress(0);
-    // Reset file input so same files can be selected again
-    if (imageInputRef.current) imageInputRef.current.value = '';
   };
 
   const handleRemoveImage = (index) => {
@@ -1282,6 +1271,7 @@ const AdminDashboard = () => {
   };
 
   const handleEditProduct = (product) => {
+    setImageUploadErrors([]);
     setEditingProduct(product);
     const colorVariants = toAdminColorVariantsFromProduct(product);
     const productPhotos = productGalleryImages(product);
@@ -2155,17 +2145,17 @@ const AdminDashboard = () => {
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Product Images</label>
                 {/* Upload Area */}
-                <div
-                  className="border-2 border-dashed border-gray-300 rounded-lg p-4 text-center hover:border-blue-400 transition-colors cursor-pointer"
-                  onClick={() => !imageUploading && imageInputRef.current?.click()}
+                <label
+                  className="block border-2 border-dashed border-gray-300 rounded-lg p-4 text-center hover:border-blue-400 focus-within:ring-2 focus-within:ring-blue-600 transition-colors cursor-pointer"
                 >
                   <input
-                    ref={imageInputRef}
+                    aria-label="Upload product images"
                     type="file"
                     accept="image/*"
                     multiple
                     onChange={handleImageUpload}
-                    className="hidden"
+                    disabled={imageUploading || savingProduct}
+                    className="sr-only"
                   />
                   {imageUploading ? (
                     <div className="space-y-2">
@@ -2181,10 +2171,15 @@ const AdminDashboard = () => {
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
                       </svg>
                       <p className="text-sm text-gray-600">Click to upload images</p>
-                      <p className="text-xs text-gray-400">PNG, JPG, WEBP. Large JPEGs are compressed before upload.</p>
+                      <p className="text-xs text-gray-400">PNG, JPG, WEBP. Large JPEG and PNG photos are compressed before upload.</p>
                     </div>
                   )}
-                </div>
+                </label>
+                {imageUploadErrors.length > 0 && (
+                  <ul role="alert" className="mt-2 text-sm text-red-700">
+                    {imageUploadErrors.map((error, index) => <li key={index}>{error}</li>)}
+                  </ul>
+                )}
                 {/* Image Previews */}
                 {uploadedImageUrls.length > 0 && (
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 mt-3">
@@ -2762,17 +2757,17 @@ const AdminDashboard = () => {
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Product Images</label>
                   {/* Upload Area */}
-                  <div
-                    className="border-2 border-dashed border-gray-300 rounded-lg p-4 text-center hover:border-blue-400 transition-colors cursor-pointer"
-                    onClick={() => !imageUploading && imageInputRef.current?.click()}
+                  <label
+                    className="block border-2 border-dashed border-gray-300 rounded-lg p-4 text-center hover:border-blue-400 focus-within:ring-2 focus-within:ring-blue-600 transition-colors cursor-pointer"
                   >
                     <input
-                      ref={imageInputRef}
+                      aria-label="Upload product images"
                       type="file"
                       accept="image/*"
                       multiple
                       onChange={handleImageUpload}
-                      className="hidden"
+                      disabled={imageUploading || savingProduct}
+                      className="sr-only"
                     />
                     {imageUploading ? (
                       <div className="space-y-2">
@@ -2788,10 +2783,15 @@ const AdminDashboard = () => {
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
                         </svg>
                         <p className="text-sm text-gray-600">Click to upload images</p>
-                        <p className="text-xs text-gray-400">PNG, JPG, WEBP. Large JPEGs are compressed before upload.</p>
+                        <p className="text-xs text-gray-400">PNG, JPG, WEBP. Large JPEG and PNG photos are compressed before upload.</p>
                       </div>
                     )}
-                  </div>
+                  </label>
+                  {imageUploadErrors.length > 0 && (
+                    <ul role="alert" className="mt-2 text-sm text-red-700">
+                      {imageUploadErrors.map((error, index) => <li key={index}>{error}</li>)}
+                    </ul>
+                  )}
                   {/* Image Previews */}
                   {uploadedImageUrls.length > 0 && (
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 mt-3">

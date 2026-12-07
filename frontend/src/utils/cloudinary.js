@@ -5,6 +5,7 @@ const TARGET_MAX_BYTES = MAX_PRODUCT_IMAGE_BYTES;
 const INITIAL_MAX_SIDE = 1920;
 const MIN_MAX_SIDE = 720;
 const MIN_QUALITY = 0.48;
+const COMPRESSIBLE_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png']);
 
 function computeDrawSize(naturalWidth, naturalHeight, maxSide) {
   let w = naturalWidth;
@@ -21,20 +22,22 @@ function computeDrawSize(naturalWidth, naturalHeight, maxSide) {
   return { w: Math.max(1, w), h: Math.max(1, h) };
 }
 
-function blobToJpegFile(blob, baseName) {
-  return new File([blob], `${baseName}.jpg`, {
-    type: 'image/jpeg',
+function compressedFile(blob, baseName) {
+  const extension = blob.type === 'image/webp' ? 'webp' : 'jpg';
+  return new File([blob], `${baseName}.${extension}`, {
+    type: blob.type,
     lastModified: Date.now(),
   });
 }
 
 export const compressImageForUpload = (file) => {
   return new Promise((resolve) => {
-    if (file.size <= TARGET_MAX_BYTES || !['image/jpeg', 'image/jpg'].includes(file.type)) {
+    if (file.size <= TARGET_MAX_BYTES || !COMPRESSIBLE_TYPES.has(file.type)) {
       resolve(file);
       return;
     }
     const baseName = file.name.replace(/\.[^.]+$/i, '') || 'image';
+    const outputType = file.type === 'image/png' ? 'image/webp' : 'image/jpeg';
     const img = new Image();
     const url = URL.createObjectURL(file);
     img.onload = () => {
@@ -50,7 +53,7 @@ export const compressImageForUpload = (file) => {
           const ctx = canvas.getContext('2d');
           if (!ctx) { res(null); return; }
           ctx.drawImage(img, 0, 0, w, h);
-          canvas.toBlob((blob) => res(blob), 'image/jpeg', quality);
+          canvas.toBlob((blob) => res(blob?.type === outputType ? blob : null), outputType, quality);
         });
       (async () => {
         try {
@@ -70,7 +73,7 @@ export const compressImageForUpload = (file) => {
             if (!next) break;
             blob = next;
           }
-          resolve(blob.size < file.size ? blobToJpegFile(blob, baseName) : file);
+          resolve(blob.size < file.size ? compressedFile(blob, baseName) : file);
         } catch { resolve(file); }
       })();
     };
@@ -96,6 +99,9 @@ function validateUploadAuth(auth) {
 const uploadImage = async (file, onProgress, getAuth) => {
   if (file.type && !file.type.startsWith('image/')) {
     throw new Error('Choose an image file.');
+  }
+  if (/\.(heic|heif)$/i.test(file.name) || /^image\/hei[cf]/i.test(file.type)) {
+    throw new Error('Convert this HEIC or HEIF photo to JPEG, PNG, or WebP before uploading.');
   }
   const fileToUpload = await compressImageForUpload(file);
   const auth = validateUploadAuth(await getAuth());
