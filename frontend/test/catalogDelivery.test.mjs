@@ -30,6 +30,7 @@ test('all migrated photos default to Cloudinary and recover on timeout', t => {
   t.mock.method(Date, 'now', () => now);
   for (const [path, url] of Object.entries(copies)) {
     assert.equal(preferredCatalogUrl(source + path), url);
+    assert.equal(preferredCatalogUrl('https://ik.imagekit.io/sumitbvalorant/' + path), url);
   }
   for (const path of [a, b]) {
     const img = image(copies[path]);

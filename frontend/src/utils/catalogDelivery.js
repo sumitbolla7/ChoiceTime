@@ -16,7 +16,10 @@ function register(primary, backup) {
 }
 for (const [path, url] of Object.entries(copies)) {
   const pair = register(url, ik + (accounts[path] || 'sujatha8979') + '/' + path);
-  pairs.set(ik + 'sujatha8979/' + path, pair);
+  // Home sections and product details can return different legacy account IDs.
+  for (const account of ['sujatha8979', 'sumitchoicetime', 'pyd0fawt1', 'sumitbvalorant', 'l6od6mlo3j']) {
+    pairs.set(ik + account + '/' + path, pair);
+  }
 }
 for (const [url, primary] of Object.entries(site)) register(primary, url);
 
