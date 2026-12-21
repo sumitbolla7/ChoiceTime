@@ -139,6 +139,7 @@ export default function ColorVariantsEditor({ variants, onChange, onClear, onUpl
         try {
           const result = await uploadProductImage(file);
           urls.push(result.url);
+          if (result.warning) failed.push(file.name + ': ' + result.warning);
         } catch (error) {
           failed.push(file.name + ': ' + (error.message || 'Image upload failed.'));
         }

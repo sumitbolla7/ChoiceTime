@@ -1,4 +1,5 @@
 import { adminAPI, mediaAPI } from './api';
+import { withBackup } from './catalogDelivery';
 
 export const MAX_PRODUCT_IMAGE_BYTES = 1.5 * 1024 * 1024;
 const TARGET_MAX_BYTES = MAX_PRODUCT_IMAGE_BYTES;
@@ -96,7 +97,7 @@ function validateUploadAuth(auth) {
 }
 
 // Product uploads use a server-signed destination. Return photos keep ImageKit.
-const uploadImage = async (file, onProgress, getAuth) => {
+const uploadImage = async (file, onProgress, getAuth, mirrorProduct = false) => {
   if (file.type && !file.type.startsWith('image/')) {
     throw new Error('Choose an image file.');
   }
@@ -105,6 +106,25 @@ const uploadImage = async (file, onProgress, getAuth) => {
   }
   const fileToUpload = await compressImageForUpload(file);
   const auth = await getAuth();
+  const cloud = auth.provider === 'cloudinary';
+  if (cloud && mirrorProduct) {
+    const [main, backup] = await Promise.allSettled([
+      sendImage(fileToUpload, onProgress, auth),
+      getImageKitAuth().then(credentials => sendImage(fileToUpload, null, credentials)),
+    ]);
+    if (main.status === 'rejected') {
+      if (backup.status === 'rejected') throw main.reason;
+      return { ...backup.value, warning: 'Saved to ImageKit only. Cloudinary upload failed.' };
+    }
+    if (backup.status === 'rejected') {
+      return { ...main.value, warning: 'Saved to Cloudinary only. ImageKit backup failed.' };
+    }
+    return { ...main.value, url: withBackup(main.value.url, backup.value.url) };
+  }
+  return sendImage(fileToUpload, onProgress, auth);
+};
+
+function sendImage(fileToUpload, onProgress, auth) {
   const cloud = auth.provider === 'cloudinary';
   if (!cloud) validateUploadAuth(auth);
 
@@ -176,7 +196,7 @@ export const uploadProductImage = (file, onProgress) =>
       }
       throw error;
     }
-  });
+  }, true);
 
 // Upload video to ImageKit
 export const uploadVideoToCloudinary = async (file, onProgress) => {

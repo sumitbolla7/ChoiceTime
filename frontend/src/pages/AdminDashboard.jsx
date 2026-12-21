@@ -1256,6 +1256,7 @@ const AdminDashboard = () => {
             setImageUploadProgress(Math.round(((index + progress / 100) / files.length) * 100));
           });
           setUploadedImageUrls((prev) => [...prev, result.url]);
+          if (result.warning) setImageUploadErrors(previous => [...previous, file.name + ': ' + result.warning]);
         } catch (error) {
           setImageUploadErrors((previous) => [...previous, `${file.name}: ${error.message || 'Image upload failed.'}`]);
         }

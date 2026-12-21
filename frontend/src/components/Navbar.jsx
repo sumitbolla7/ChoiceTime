@@ -437,7 +437,7 @@ const Navbar = () => {
             <div className="flex items-center gap-3">
               <Link to="/" onClick={() => { setIsMobileMenuOpen(false); scrollToTop(); }}>
                 <img
-                  src="https://ik.imagekit.io/sumitchoicetime/ChatGPT_Image_Aug_24__2026__03_16_38_PM.png"
+                  src={getLiveImageUrl('https://ik.imagekit.io/sumitchoicetime/ChatGPT_Image_Aug_24__2026__03_16_38_PM.png')}
                   alt="choicetime"
                   className="h-10 w-auto object-contain"
                   loading="eager"

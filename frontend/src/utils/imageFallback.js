@@ -41,13 +41,15 @@ function fileNameFromSrc(src) {
   }
 }
 
-/** Keep the source URL for catalog images. The API handles mirrored delivery accounts. */
+/** Select a verified Cloudinary copy before applying legacy delivery routing. */
 export const getLiveImageUrl = (src) => {
   if (!src || typeof src !== 'string') return src;
+  const preferred = preferredCatalogUrl(src);
+  if (preferred !== src) return preferred;
   if (deliveryAccount && src.startsWith('https://i.ibb.co/')) {
     return src.replace('https://i.ibb.co/', `https://ik.imagekit.io/${deliveryAccount}/site/imgbb/`);
   }
-  return preferredCatalogUrl(src);
+  return src;
 };
 
 function extraPathsForAccount(src, account) {
