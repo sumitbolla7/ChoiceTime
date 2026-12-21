@@ -95,7 +95,7 @@ function validateUploadAuth(auth) {
   return auth;
 }
 
-// Upload image to ImageKit
+// Product uploads use a server-signed destination. Return photos keep ImageKit.
 const uploadImage = async (file, onProgress, getAuth) => {
   if (file.type && !file.type.startsWith('image/')) {
     throw new Error('Choose an image file.');
@@ -104,20 +104,22 @@ const uploadImage = async (file, onProgress, getAuth) => {
     throw new Error('Convert this HEIC or HEIF photo to JPEG, PNG, or WebP before uploading.');
   }
   const fileToUpload = await compressImageForUpload(file);
-  const auth = validateUploadAuth(await getAuth());
+  const auth = await getAuth();
+  const cloud = auth.provider === 'cloudinary';
+  if (!cloud) validateUploadAuth(auth);
 
   const formData = new FormData();
   formData.append('file', fileToUpload);
-  formData.append('fileName', fileToUpload.name);
-  formData.append('publicKey', auth.publicKey);
-  formData.append('signature', auth.signature);
-  formData.append('expire', auth.expire);
-  formData.append('token', auth.token);
-  formData.append('folder', '/uploads/');
+  const fields = cloud ? auth.fields : {
+    fileName: fileToUpload.name, publicKey: auth.publicKey, signature: auth.signature,
+    expire: auth.expire, token: auth.token, folder: '/uploads/',
+  };
+  for (const [key, value] of Object.entries(fields)) formData.append(key, value);
 
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', 'https://upload.imagekit.io/api/v1/files/upload');
+    xhr.open('POST', cloud ? 'https://api.cloudinary.com/v1_1/' + auth.cloudName + '/image/upload'
+      : 'https://upload.imagekit.io/api/v1/files/upload');
     xhr.responseType = 'json';
     xhr.timeout = 90000;
     xhr.upload.onprogress = (event) => {
@@ -127,6 +129,14 @@ const uploadImage = async (file, onProgress, getAuth) => {
       }
     };
     xhr.onload = () => {
+      if (cloud) {
+        const url = xhr.response?.secure_url;
+        if (xhr.status >= 200 && xhr.status < 300 && xhr.response?.public_id === fields.public_id &&
+            url?.startsWith('https://res.cloudinary.com/' + auth.cloudName + '/image/upload/')) {
+          resolve({ success: true, url, publicId: fields.public_id });
+        } else reject(new Error(xhr.response?.error?.message || 'Cloudinary image upload failed.'));
+        return;
+      }
       if (xhr.status >= 200 && xhr.status < 300 && xhr.response?.url) {
         const response = xhr.response;
         if (auth.expectedUrlPrefix && !response.url.startsWith(auth.expectedUrlPrefix)) {
@@ -142,7 +152,7 @@ const uploadImage = async (file, onProgress, getAuth) => {
         reject(new Error(xhr.response?.message || `ImageKit upload failed (HTTP ${xhr.status}).`));
       }
     };
-    xhr.onerror = () => reject(new Error('Could not connect to ImageKit.'));
+    xhr.onerror = () => reject(new Error('Could not connect to the image host.'));
     xhr.ontimeout = () => reject(new Error('Image upload timed out.'));
     xhr.send(formData);
   });
@@ -155,6 +165,7 @@ export const uploadProductImage = (file, onProgress) =>
   uploadImage(file, onProgress, async () => {
     try {
       const auth = await adminAPI.getProductImageUploadAuth();
+      if (auth.provider === 'cloudinary') return auth;
       return { ...auth, expectedUrlPrefix: 'https://ik.imagekit.io/sumitb9767/uploads/' };
     } catch (error) {
       if (error.response?.status === 404) {
