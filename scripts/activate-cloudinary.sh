@@ -12,18 +12,31 @@ echo
 export CLOUDINARY_API_KEY CLOUDINARY_API_SECRET
 node --input-type=module <<'JS'
 import fs from 'node:fs';
-import { v2 as cloud } from 'cloudinary';
+import { createHash } from 'node:crypto';
 const api_key = process.env.CLOUDINARY_API_KEY.trim();
 const api_secret = process.env.CLOUDINARY_API_SECRET.trim();
 if (!api_secret || api_secret === api_key || !/^[\w-]+$/.test(api_secret)) {
   throw Error('Paste only the API secret from Cloudinary, without quotes or commas.');
 }
-cloud.config({ cloud_name: 'ekj3ck7y', api_key, api_secret });
+const matches = createHash('sha256').update(api_secret).digest('hex').startsWith('6db9716fe156');
+console.log(matches ? 'Input matches the previously verified secret.' :
+  'Input differs from the previously verified secret (' + api_secret.length + ' characters received). Checking for a rotated secret.');
+let response;
 try {
-  await cloud.api.ping();
-} catch {
-  throw Error('Cloudinary verification failed. Configuration unchanged.');
+  response = await fetch('https://api.cloudinary.com/v1_1/ekj3ck7y/ping', {
+    headers: { Authorization: 'Basic ' + Buffer.from(api_key + ':' + api_secret).toString('base64') },
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000),
+  });
+} catch (error) {
+  console.error('AWS could not reach Cloudinary.', error.cause?.code || error.name, 'Configuration unchanged.');
+  process.exit(1);
 }
+if (!response.ok || (await response.json().catch(() => null))?.status !== 'ok') {
+  console.error('Cloudinary verification failed. HTTP', response.status, 'Configuration unchanged.');
+  process.exit(1);
+}
+console.log('Cloudinary verified. Saving backend settings.');
 const original = fs.readFileSync('.env', 'utf8');
 const lines = original.split(/\r?\n/).filter(line => !/^\s*(export\s+)?CLOUDINARY_API_(KEY|SECRET)\s*=/.test(line));
 lines.push('CLOUDINARY_API_KEY=' + api_key, 'CLOUDINARY_API_SECRET=' + api_secret, '');
