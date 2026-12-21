@@ -14,11 +14,22 @@ node --input-type=module <<'JS'
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 const api_key = process.env.CLOUDINARY_API_KEY.trim();
-const api_secret = process.env.CLOUDINARY_API_SECRET.trim();
+let api_secret = process.env.CLOUDINARY_API_SECRET.trim();
 if (!api_secret || api_secret === api_key || !/^[\w-]+$/.test(api_secret)) {
   throw Error('Paste only the API secret from Cloudinary, without quotes or commas.');
 }
-const matches = createHash('sha256').update(api_secret).digest('hex').startsWith('6db9716fe156');
+const verified = value => createHash('sha256').update(value).digest('hex').startsWith('6db9716fe156');
+if (api_secret.length === 54) {
+  const half = api_secret.slice(0, 27);
+  const alternating = [...api_secret].filter((_, i) => i % 2 === 0).join('');
+  const single = [half, alternating].find(value => verified(value) &&
+    (value + value === api_secret || [...value].map(c => c + c).join('') === api_secret));
+  if (single) {
+    api_secret = single;
+    console.log('Duplicate paste detected. Checking one copy with Cloudinary.');
+  }
+}
+const matches = verified(api_secret);
 console.log(matches ? 'Input matches the previously verified secret.' :
   'Input differs from the previously verified secret (' + api_secret.length + ' characters received). Checking for a rotated secret.');
 let response;
